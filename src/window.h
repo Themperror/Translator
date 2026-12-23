@@ -30,6 +30,7 @@ struct OverlayCallbacks {
   std::function<void()> onRefresh;
   std::function<void()> onToggleBackend;
   std::function<void()> onCycleSource;
+  std::function<void()> onCycleSourceBack;
   std::function<void()> onQuit;
   std::function<void(bool)> onInteraction;
   std::function<void(const Rect&)> onRegionChanged;
@@ -82,7 +83,7 @@ class OverlayWindow {
   void computeButtons();
   void updateRegion();
   void setHoverFromPoint(int x, int y);
-  void invokeButton(ButtonId id);
+  void invokeButton(ButtonId id, bool backwards = false);
 
   HINSTANCE instance_ = nullptr;
   HWND hwnd_ = nullptr;
@@ -92,6 +93,7 @@ class OverlayWindow {
   ButtonId hoverButton_ = ButtonId::Refresh;
   bool hasHover_ = false;
   bool pressed_ = false;
+  bool pressedRight_ = false;
   ButtonId pressedButton_ = ButtonId::Refresh;
   bool trackingMouse_ = false;
   bool hotkeyRegistered_ = false;

@@ -41,6 +41,19 @@ std::string nextSourceMode(const std::string& mode) {
   return "auto";
 }
 
+std::string prevSourceMode(const std::string& mode) {
+  if (mode == "auto") return "es";
+  if (mode == "asian") return "auto";
+  if (mode == "euro") return "asian";
+  if (mode == "ja") return "euro";
+  if (mode == "ko") return "ja";
+  if (mode == "zh") return "ko";
+  if (mode == "fr") return "zh";
+  if (mode == "de") return "fr";
+  if (mode == "es") return "de";
+  return "auto";
+}
+
 struct App {
   Config cfg;
   std::string modelsDir;
@@ -119,6 +132,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR cmdLine, int) {
   };
   callbacks.onCycleSource = [app]() {
     app->cfg.sourceMode = nextSourceMode(app->cfg.sourceMode);
+    app->pipeline.setSourceMode(app->cfg.sourceMode);
+    app->window.setView(app->makeView("Source: " + sourceLabelFor(app->cfg.sourceMode)));
+    saveConfig(app->cfg);
+  };
+  callbacks.onCycleSourceBack = [app]() {
+    app->cfg.sourceMode = prevSourceMode(app->cfg.sourceMode);
     app->pipeline.setSourceMode(app->cfg.sourceMode);
     app->window.setView(app->makeView("Source: " + sourceLabelFor(app->cfg.sourceMode)));
     saveConfig(app->cfg);

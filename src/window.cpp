@@ -494,8 +494,9 @@ void OverlayWindow::render() {
 
   // Buttons
   for (const auto& btn : buttons_) {
-    bool hovered = hasHover_ && hoverButton_ == btn.id && !pressed_;
-    bool isPressed = pressed_ && pressedButton_ == btn.id;
+    const bool anyPressed = pressed_ || pressedRight_;
+    bool hovered = hasHover_ && hoverButton_ == btn.id && !anyPressed;
+    bool isPressed = anyPressed && pressedButton_ == btn.id;
     D2D1_COLOR_F bg = D2D1::ColorF(1.0f, 1.0f, 1.0f, isPressed ? 0.24f : (hovered ? 0.16f : 0.07f));
     if (btn.id == ButtonId::Close && (hovered || isPressed)) {
       bg = D2D1::ColorF(0.86f, 0.25f, 0.25f, isPressed ? 0.85f : 0.65f);
@@ -598,7 +599,7 @@ void OverlayWindow::setHoverFromPoint(int x, int y) {
   }
 }
 
-void OverlayWindow::invokeButton(ButtonId id) {
+void OverlayWindow::invokeButton(ButtonId id, bool backwards) {
   switch (id) {
     case ButtonId::Refresh:
       if (callbacks_.onRefresh) callbacks_.onRefresh();
@@ -607,7 +608,11 @@ void OverlayWindow::invokeButton(ButtonId id) {
       if (callbacks_.onToggleBackend) callbacks_.onToggleBackend();
       break;
     case ButtonId::Source:
-      if (callbacks_.onCycleSource) callbacks_.onCycleSource();
+      if (backwards) {
+        if (callbacks_.onCycleSourceBack) callbacks_.onCycleSourceBack();
+      } else if (callbacks_.onCycleSource) {
+        callbacks_.onCycleSource();
+      }
       break;
     case ButtonId::Close:
       if (callbacks_.onQuit) callbacks_.onQuit();
@@ -730,6 +735,7 @@ LRESULT OverlayWindow::wndProc(UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     case WM_LBUTTONDOWN: {
       int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+      pressedRight_ = false;
       for (const auto& btn : buttons_) {
         if (pointInRect(btn.rect, x, y)) {
           pressed_ = true;
@@ -738,6 +744,37 @@ LRESULT OverlayWindow::wndProc(UINT msg, WPARAM wp, LPARAM lp) {
           render();
           return 0;
         }
+      }
+      return 0;
+    }
+    case WM_RBUTTONDOWN: {
+      int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+      for (const auto& btn : buttons_) {
+        if (btn.id == ButtonId::Source && pointInRect(btn.rect, x, y)) {
+          pressedRight_ = true;
+          pressed_ = false;
+          pressedButton_ = btn.id;
+          SetCapture(hwnd_);
+          render();
+          return 0;
+        }
+      }
+      return 0;
+    }
+    case WM_RBUTTONUP: {
+      if (pressedRight_) {
+        int x = GET_X_LPARAM(lp), y = GET_Y_LPARAM(lp);
+        bool same = false;
+        for (const auto& btn : buttons_) {
+          if (btn.id == ButtonId::Source && pointInRect(btn.rect, x, y)) {
+            same = true;
+            break;
+          }
+        }
+        pressedRight_ = false;
+        ReleaseCapture();
+        render();
+        if (same) invokeButton(ButtonId::Source, true);
       }
       return 0;
     }
@@ -760,8 +797,9 @@ LRESULT OverlayWindow::wndProc(UINT msg, WPARAM wp, LPARAM lp) {
       return 0;
     }
     case WM_CAPTURECHANGED:
-      if (pressed_) {
+      if (pressed_ || pressedRight_) {
         pressed_ = false;
+        pressedRight_ = false;
         render();
       }
       return 0;
