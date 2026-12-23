@@ -22,39 +22,57 @@ The program runs as a frameless, always-on-top, click-through overlay. You posit
 ## Requirements
 
 - Windows 10 or Windows 11, x64
-- Visual Studio 2022 with the C++ desktop workload
-- CMake 3.24 or newer
-- Python 3.10 or newer (only for downloading models)
-- Optional: NVIDIA CUDA Toolkit for GPU acceleration. Without it the project builds CPU-only.
+- Visual Studio 2022 with the **Desktop development with C++** workload and the Windows 10/11 SDK
+- CMake 3.24 or newer (the Visual Studio generator is used by the presets)
+- Python 3.10 or newer (only for downloading/generating models)
+- Internet access during the first CMake configure: third-party sources and prebuilt ONNX Runtime are downloaded with CMake `FetchContent`
+- Optional: NVIDIA CUDA Toolkit for GPU acceleration. Without it the project builds CPU-only and still runs identically on CPU.
 
-## Quick start
+No vcpkg or manually installed C++ libraries are required. The build downloads and builds:
+
+- ONNX Runtime 1.32.0 (prebuilt Windows x64 CPU package)
+- SentencePiece 0.2.0
+- fastText (pinned commit)
+- CTranslate2 4.9.4 (with Ruy; CUDA support enabled when the CUDA toolkit is found)
+- llama.cpp (pinned commit, used for Hy-MT2 GGUF inference)
+
+## Build
+
+From a PowerShell prompt at the repository root:
 
 ```powershell
-# 1. Download all models into .\models
+# 1. Download all models into .\models (see Model setup below)
 python scripts\fetch_models.py all
 
-# 2. Configure and build
+# 2. Configure. The windows preset enables CUDA when the toolkit is installed.
 cmake --preset windows
+
+# 3. Build both Translator.exe and translator_cli.exe
 cmake --build --preset windows-release
 
-# 3. Run
+# 4. Run the overlay
 .\build\bin\Release\Translator.exe
 ```
 
-For a guaranteed CPU-only build:
+The first configure and build can take several minutes because dependencies are fetched and compiled. Subsequent builds are incremental. Output binaries and the required runtime DLLs (`onnxruntime*.dll`, `ctranslate2.dll`, and CUDA runtime DLLs when built with CUDA) are placed in `build\bin\Release`.
+
+Build presets:
+
+| Preset | Configure | Build | Output |
+|---|---|---|---|
+| `windows` | `cmake --preset windows` | `cmake --build --preset windows-release` | `build\bin\Release` |
+| `windows-cpu` | `cmake --preset windows-cpu` | `cmake --build --preset windows-cpu-release` | `build-cpu\bin\Release` |
+
+`windows-cpu` forces a CPU-only build. The regular `windows` preset enables the CUDA backend automatically when `CUDAToolkit` is found at configure time; if it is not found, it silently builds CPU-only. At runtime the executable also checks for a usable NVIDIA GPU and falls back to CPU if none is present.
+
+To target specific GPU architectures, configure directly instead of using the preset, for example:
 
 ```powershell
-cmake --preset windows-cpu
-cmake --build --preset windows-cpu-release
+cmake -S . -B build -G "Visual Studio 17 2022" -A x64 -DCMAKE_CUDA_ARCHITECTURES="75;86;89;120"
+cmake --build build --config Release
 ```
 
-To create a self-contained Windows package (label `dist\Translator`):
-
-```powershell
-.\scripts\package.ps1
-# or create dist\Translator-win64.zip as well
-.\scripts\package.ps1 -Zip
-```
+The default architecture list covers Turing, Ampere, Ada, and Blackwell GPUs.
 
 To preview the overlay without loading models:
 
@@ -62,15 +80,66 @@ To preview the overlay without loading models:
 .\build\bin\Release\Translator.exe --demo
 ```
 
-## Models
+To test a single image with the CLI tool:
 
-Models are not stored in this repository. Download them with:
+```powershell
+.\build\bin\Release\translator_cli.exe screenshot.png --backend both --models .\models
+```
+
+## Packaging
+
+`scripts/package.ps1` produces a self-contained Windows folder that can be copied to another machine and run without installing the VC++ redistributable or the models separately.
+
+Prerequisites:
+
+1. All required models have been downloaded with `python scripts\fetch_models.py all`.
+2. The Release build exists in `build\bin\Release` (the `windows` preset). The packaging script currently hardcodes this path; when building with `windows-cpu`, copy the output there or adjust the `$build` path in the script.
+
+Create the package:
+
+```powershell
+# Produces dist\Translator
+.\scripts\package.ps1
+
+# Produces dist\Translator and dist\Translator-win64.zip
+.\scripts\package.ps1 -Zip
+```
+
+The script copies:
+
+- `Translator.exe`
+- ONNX Runtime and CTranslate2 DLLs, plus CUDA runtime DLLs (`cublas64_13.dll`, `cublasLt64_13.dll`, `cudart64_13.dll`) from the build output
+- Visual C++ runtime DLLs from the local Visual Studio installation (falls back to `System32` with a warning if unavailable)
+- Required OCR, language ID, Hy-MT2, and NLLB model files
+- A default `config.json` with `modelsDir` empty so models are auto-detected next to the executable
+
+The packaged application is run from `dist\Translator\Translator.exe`; models are found in `dist\Translator\models`. Keep `models\ocr\det.onnx` in the package root layout shown below. If a different CUDA major version is installed, update the CUDA DLL names in the `$runtime` list in `scripts/package.ps1`.
+
+## Model setup
+
+Models are intentionally excluded from version control (see `.gitignore`) because the set is roughly 2 GB. The application uses the following model components:
+
+| Group | Model | Runtime | Purpose | Approximate size |
+|---|---|---|---|---|
+| OCR detector | PP-OCRv5 mobile detector | ONNX Runtime | Finds text boxes in the captured image | ~5 MB |
+| OCR recognizers | PP-OCRv5 mobile Chinese, Korean, Latin | ONNX Runtime | Reads detected text lines | ~38 MB total |
+| Language ID | fastText `lid.176.ftz` | fastText | Identifies Latin-script source language; heuristic fallback if missing | ~1 MB |
+| Translation (default) | Tencent Hy-MT2-1.8B, Q4_K_M quantized | llama.cpp | Translates CJK and other source text to English | ~1.1 GB |
+| Translation (alternative) | NLLB-200 600M, int8 | CTranslate2 | Translates via NLLB language codes to English | ~600 MB |
+
+The default backend is `llm` (Hy-MT2). NLLB is fully supported and can be selected with the backend button or by setting `"backend": "nllb"` in `config.json`.
+
+At runtime the pipeline works as follows: the captured region is passed to the shared PP-OCRv5 detector, then each detected line is recognized with the Chinese, Korean, or Latin recognizer according to the selected source mode (CJK scripts are classified from the recognized characters; Latin text is passed through fastText to determine whether it is a translatable source language). Translatable lines are sent to the selected translation backend and rendered back over the original text. Only `ocr/det.onnx`, `ocr/rec_ch.onnx`, and `ocr/rec_ch.dict.txt` are strictly required for OCR to start; `rec_ko` and `rec_latin` are loaded when present (a recognition model without its matching `.dict.txt` is disabled). The language identification model is optional because a built-in heuristic is used if `lid.176.ftz` is missing.
+
+### Downloading models
+
+Run the fetcher from the repository root:
 
 ```powershell
 python scripts\fetch_models.py all
 ```
 
-You can also fetch individual groups:
+Individual groups can be fetched separately:
 
 ```powershell
 python scripts\fetch_models.py ocr
@@ -78,6 +147,21 @@ python scripts\fetch_models.py langid
 python scripts\fetch_models.py nllb
 python scripts\fetch_models.py hymt2
 ```
+
+The fetcher downloads from these upstream sources:
+
+| Model files | Source |
+|---|---|
+| `ocr/det.onnx` | [PaddlePaddle/PP-OCRv5_mobile_det_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_det_onnx) |
+| `ocr/rec_ch.onnx` | [PaddlePaddle/PP-OCRv5_mobile_rec_onnx](https://huggingface.co/PaddlePaddle/PP-OCRv5_mobile_rec_onnx) |
+| `ocr/rec_ko.onnx` | [PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx](https://huggingface.co/PaddlePaddle/korean_PP-OCRv5_mobile_rec_onnx) |
+| `ocr/rec_latin.onnx` | [PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx](https://huggingface.co/PaddlePaddle/latin_PP-OCRv5_mobile_rec_onnx) |
+| `langid/lid.176.ftz` | [fastText supervised language ID model](https://dl.fbaipublicfiles.com/fasttext/supervised-models/lid.176.ftz) |
+| `hymt2/Hy-MT2-1.8B-Q4_K_M.gguf` | [tencent/Hy-MT2-1.8B-GGUF](https://huggingface.co/tencent/Hy-MT2-1.8B-GGUF) |
+| `nllb/model/*` | [CTranslate2 pretrained NLLB-200 600M int8](https://pretrained-nmt-models.s3.us-west-004.backblazeb2.com/CTranslate2/nllb/nllb-200_600M_int8_ct2.zip) |
+| `nllb/flores200_sacrebleu_tokenizer_spm.model` | [CTranslate2 NLLB tokenizer](https://pretrained-nmt-models.s3.us-west-004.backblazeb2.com/CTranslate2/nllb/flores200_sacrebleu_tokenizer_spm.model) |
+
+For OCR, the fetcher also downloads the PaddlePaddle `.yml` model metadata and converts its `character_dict` into the runtime `.dict.txt` files. The `.yml` files are not required at runtime.
 
 Expected layout:
 
