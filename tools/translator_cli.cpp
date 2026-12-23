@@ -18,7 +18,7 @@ static void usage() {
       "Usage: translator_cli <image> [options]\n"
       "  --backend llm|nllb|both   translation backend(s) (default: both)\n"
       "  --models <dir>            models directory (default: auto-detect)\n"
-      "  --source auto|ja|ko|zh|fr|de|es  source language mode (default: auto)\n"
+      "  --source auto|asian|euro|ja|ko|zh|fr|de|es  source language mode (default: auto)\n"
       "  --cpu                     force llama.cpp to CPU (gpu-layers 0)\n"
       "  --gpu-layers <n>          llama.cpp GPU layers (-1 = all)\n"
       "  --no-translate            OCR only\n");
@@ -97,7 +97,10 @@ int wmain(int argc, wchar_t** argv) {
   for (size_t i = 0; i < res.lines.size(); ++i) {
     const auto& l = res.lines[i];
     std::string langCode = lang::scriptName(l.script);
-    if (l.script == Script::English) langCode = langId.detect(l.text);
+    if (l.script == Script::English) {
+      LangDetection det = langId.detectDetailed(l.text);
+      langCode = det.code + (lang::looksLikeTechnicalText(l.text) ? " (technical)" : "");
+    }
     std::printf("  [%zu] (%d,%d %dx%d) %s conf=%.2f  %s\n", i, l.box.x, l.box.y, l.box.w, l.box.h,
                 langCode.c_str(), l.confidence, l.text.c_str());
   }
@@ -105,6 +108,8 @@ int wmain(int argc, wchar_t** argv) {
 
   const bool forcedCjk = sourceMode == "ja" || sourceMode == "ko" || sourceMode == "zh";
   const bool forcedLatin = lang::isLatinSourceMode(sourceMode);
+  const bool modeAsian = sourceMode == "asian";
+  const bool modeEuro = sourceMode == "euro";
   std::vector<std::string> texts;
   std::vector<std::string> langs;
   std::vector<size_t> lineIdx;
@@ -115,14 +120,27 @@ int wmain(int argc, wchar_t** argv) {
     if (forcedCjk) {
       if (!lang::isCjk(l.script)) continue;
       code = sourceMode;
+    } else if (modeAsian) {
+      if (!lang::isCjk(l.script)) continue;
+      code = lang::scriptName(l.script);
     } else if (forcedLatin) {
       if (l.script != Script::English) continue;
       code = sourceMode;
+    } else if (modeEuro) {
+      if (l.script != Script::English) continue;
+      if (lang::looksLikeTechnicalText(l.text)) continue;
+      LangDetection det = langId.detectDetailed(l.text);
+      const float minConf = l.text.find(' ') == std::string::npos ? 0.80f : 0.65f;
+      if (!lang::isEuroLang(det.code) || det.confidence < minConf) continue;
+      code = det.code;
     } else if (lang::isCjk(l.script)) {
       code = lang::scriptName(l.script);
     } else if (l.script == Script::English) {
-      code = langId.detect(l.text);
-      if (!lang::isTranslatableLang(code)) continue;
+      if (lang::looksLikeTechnicalText(l.text)) continue;
+      LangDetection det = langId.detectDetailed(l.text);
+      const float minConf = l.text.find(' ') == std::string::npos ? 0.80f : 0.65f;
+      if (!lang::isTranslatableLang(det.code) || det.confidence < minConf) continue;
+      code = det.code;
     } else {
       continue;
     }

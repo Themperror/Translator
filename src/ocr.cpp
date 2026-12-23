@@ -411,11 +411,11 @@ OcrResult PpOcr::recognize(const Image& image, const std::string& sourceMode) {
       RecResult best;
       if (mode == "ko" && impl_->recKo) {
         best = runRec(*impl_->recKo, impl_->recKoInput, impl_->recKoOutput, impl_->dictKo, image, box);
-      } else if ((mode == "fr" || mode == "de" || mode == "es") && impl_->recLatin) {
+      } else if ((mode == "fr" || mode == "de" || mode == "es" || mode == "euro") && impl_->recLatin) {
         best = runRec(*impl_->recLatin, impl_->recLatinInput, impl_->recLatinOutput, impl_->dictLatin, image, box);
       } else {
         best = runRec(*impl_->recCh, impl_->recChInput, impl_->recChOutput, impl_->dictCh, image, box);
-        if (mode == "auto" && (impl_->recKo || impl_->recLatin)) {
+        if ((mode == "auto" || mode == "asian") && (impl_->recKo || impl_->recLatin)) {
           Script s = lang::detectScript(best.text);
           if (best.text.empty() || s == Script::Unknown || s == Script::English) {
             RecResult ko;
@@ -423,7 +423,7 @@ OcrResult PpOcr::recognize(const Image& image, const std::string& sourceMode) {
             if (impl_->recKo) {
               ko = runRec(*impl_->recKo, impl_->recKoInput, impl_->recKoOutput, impl_->dictKo, image, box);
             }
-            if (impl_->recLatin) {
+            if (mode == "auto" && impl_->recLatin) {
               latin = runRec(*impl_->recLatin, impl_->recLatinInput, impl_->recLatinOutput, impl_->dictLatin, image,
                              box);
             }

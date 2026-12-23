@@ -93,8 +93,9 @@ Config loadConfig() {
   if (extractValue(content, "showTimings", v)) cfg.showTimings = (v == "true" || v == "1");
   if (extractValue(content, "modelsDir", v)) cfg.modelsDir = v;
   if (cfg.backend != "llm" && cfg.backend != "nllb") cfg.backend = "llm";
-  if (cfg.sourceMode != "auto" && cfg.sourceMode != "ja" && cfg.sourceMode != "ko" && cfg.sourceMode != "zh" &&
-      cfg.sourceMode != "fr" && cfg.sourceMode != "de" && cfg.sourceMode != "es") {
+  if (cfg.sourceMode != "auto" && cfg.sourceMode != "asian" && cfg.sourceMode != "euro" &&
+      cfg.sourceMode != "ja" && cfg.sourceMode != "ko" && cfg.sourceMode != "zh" && cfg.sourceMode != "fr" &&
+      cfg.sourceMode != "de" && cfg.sourceMode != "es") {
     cfg.sourceMode = "auto";
   }
   return cfg;

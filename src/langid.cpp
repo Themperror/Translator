@@ -17,7 +17,7 @@
 
 namespace {
 
-std::string detectHeuristic(const std::string& text) {
+LangDetection detectHeuristic(const std::string& text) {
   int fr = 0, de = 0, es = 0, it = 0, pt = 0, nl = 0, en = 0;
   std::string ascii;
   size_t i = 0;
@@ -59,14 +59,14 @@ std::string detectHeuristic(const std::string& text) {
     if (kEn.count(word)) ++en;
   }
   int best = std::max({fr, de, es, it, pt, nl, en});
-  if (best == 0) return "en";
-  if (en == best) return "en";
-  if (fr == best) return "fr";
-  if (de == best) return "de";
-  if (es == best) return "es";
-  if (it == best) return "it";
-  if (pt == best) return "pt";
-  return "nl";
+  if (best == 0) return {"en", 0.5f};
+  if (en == best) return {"en", 0.6f};
+  if (fr == best) return {"fr", 0.8f};
+  if (de == best) return {"de", 0.8f};
+  if (es == best) return {"es", 0.8f};
+  if (it == best) return {"it", 0.8f};
+  if (pt == best) return {"pt", 0.8f};
+  return {"nl", 0.8f};
 }
 
 }  // namespace
@@ -103,8 +103,10 @@ bool LangId::load(const std::string& modelsDir, std::string& err) {
   }
 }
 
-std::string LangId::detect(const std::string& text) const {
-  if (!impl_ || text.empty()) return "unknown";
+std::string LangId::detect(const std::string& text) const { return detectDetailed(text).code; }
+
+LangDetection LangId::detectDetailed(const std::string& text) const {
+  if (!impl_ || text.empty()) return {"unknown", 0.0f};
   if (impl_->loaded && impl_->model) {
     try {
       std::istringstream in(text);
@@ -116,7 +118,7 @@ std::string LangId::detect(const std::string& text) const {
         if (label.compare(0, prefix.size(), prefix) == 0) label = label.substr(prefix.size());
         if (label == "nb") label = "no";
         if (label == "yue") label = "zh";
-        return label;
+        return {label, (float)predictions[0].first};
       }
     } catch (...) {
     }

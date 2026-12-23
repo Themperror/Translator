@@ -24,11 +24,15 @@ std::string sourceLabelFor(const std::string& mode) {
   if (mode == "fr") return "FR";
   if (mode == "de") return "DE";
   if (mode == "es") return "ES";
+  if (mode == "asian") return "Asian";
+  if (mode == "euro") return "Euro";
   return "Auto";
 }
 
 std::string nextSourceMode(const std::string& mode) {
-  if (mode == "auto") return "ja";
+  if (mode == "auto") return "asian";
+  if (mode == "asian") return "euro";
+  if (mode == "euro") return "ja";
   if (mode == "ja") return "ko";
   if (mode == "ko") return "zh";
   if (mode == "zh") return "fr";

@@ -30,6 +30,8 @@ std::string sourceLabel(const std::string& mode) {
   if (mode == "fr") return "FR";
   if (mode == "de") return "DE";
   if (mode == "es") return "ES";
+  if (mode == "asian") return "Asian";
+  if (mode == "euro") return "Euro";
   return "Auto";
 }
 
@@ -326,6 +328,8 @@ void Pipeline::Impl::workerLoop() {
     // Collect translatable lines.
     const bool forcedCjk = sourceMode == "ja" || sourceMode == "ko" || sourceMode == "zh";
     const bool forcedLatin = lang::isLatinSourceMode(sourceMode);
+    const bool modeAsian = sourceMode == "asian";
+    const bool modeEuro = sourceMode == "euro";
     std::vector<size_t> lineIdx;
     std::vector<std::string> texts;
     std::vector<std::string> langs;
@@ -336,14 +340,27 @@ void Pipeline::Impl::workerLoop() {
       if (forcedCjk) {
         if (!lang::isCjk(line.script)) continue;
         code = sourceMode;
+      } else if (modeAsian) {
+        if (!lang::isCjk(line.script)) continue;
+        code = lang::scriptName(line.script);
       } else if (forcedLatin) {
         if (line.script != Script::English) continue;
         code = sourceMode;
+      } else if (modeEuro) {
+        if (line.script != Script::English) continue;
+        if (lang::looksLikeTechnicalText(line.text)) continue;
+        LangDetection det = langId.detectDetailed(line.text);
+        const float minConf = line.text.find(' ') == std::string::npos ? 0.80f : 0.65f;
+        if (!lang::isEuroLang(det.code) || det.confidence < minConf) continue;
+        code = det.code;
       } else if (lang::isCjk(line.script)) {
         code = lang::scriptName(line.script);
       } else if (line.script == Script::English) {
-        code = langId.detect(line.text);
-        if (!lang::isTranslatableLang(code)) continue;
+        if (lang::looksLikeTechnicalText(line.text)) continue;
+        LangDetection det = langId.detectDetailed(line.text);
+        const float minConf = line.text.find(' ') == std::string::npos ? 0.80f : 0.65f;
+        if (!lang::isTranslatableLang(det.code) || det.confidence < minConf) continue;
+        code = det.code;
       } else {
         continue;
       }
@@ -365,7 +382,7 @@ void Pipeline::Impl::workerLoop() {
 
     if (texts.empty()) {
       util::logLine(util::format("Pipeline: %zu OCR lines, none translatable", ocrResult.lines.size()));
-      std::string status = ocrResult.lines.empty() ? "No text detected" : "No CJK text";
+      std::string status = ocrResult.lines.empty() ? "No text detected" : "No translatable text";
       if (showTimings) {
         status += util::format(" | OCR %s | %s", util::formatMs((double)(t2 - t1)).c_str(),
                                backendLabel(backend).c_str());

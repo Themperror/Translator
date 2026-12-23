@@ -392,7 +392,7 @@ void OverlayWindow::computeButtons() {
     x -= 6.0f;
   };
   add(ButtonId::Close, 28.0f, L"X");
-  add(ButtonId::Source, 82.0f, L"Src: " + util::utf8ToWide(view_.sourceLabel));
+  add(ButtonId::Source, 94.0f, L"Src: " + util::utf8ToWide(view_.sourceLabel));
   add(ButtonId::Backend, 86.0f, util::utf8ToWide(view_.backendLabel));
   add(ButtonId::Refresh, 70.0f, L"Refresh");
 }

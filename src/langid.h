@@ -3,6 +3,11 @@
 #include <memory>
 #include <string>
 
+struct LangDetection {
+  std::string code;
+  float confidence = 0.0f;
+};
+
 class LangId {
  public:
   LangId();
@@ -14,6 +19,7 @@ class LangId {
   bool modelLoaded() const;
   // Returns an ISO 639-1 style code ("en", "fr", "de", "es", ...).
   std::string detect(const std::string& text) const;
+  LangDetection detectDetailed(const std::string& text) const;
 
  private:
   struct Impl;

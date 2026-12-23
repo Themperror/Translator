@@ -135,6 +135,7 @@ inline const char* nllbCodeForLang(const std::string& code) {
       {"en", "eng_Latn"}, {"ja", "jpn_Jpan"}, {"ko", "kor_Hang"}, {"zh", "zho_Hans"},
       {"fr", "fra_Latn"}, {"de", "deu_Latn"}, {"es", "spa_Latn"}, {"it", "ita_Latn"},
       {"pt", "por_Latn"}, {"nl", "nld_Latn"}, {"pl", "pol_Latn"}, {"tr", "tur_Latn"},
+      {"ca", "cat_Latn"}, {"gl", "glg_Latn"}, {"eu", "eus_Latn"},
       {"vi", "vie_Latn"}, {"id", "ind_Latn"}, {"ms", "zsm_Latn"}, {"tl", "tgl_Latn"},
       {"cs", "ces_Latn"}, {"sv", "swe_Latn"}, {"da", "dan_Latn"}, {"no", "nob_Latn"},
       {"nb", "nob_Latn"}, {"fi", "fin_Latn"}, {"hu", "hun_Latn"}, {"ro", "ron_Latn"},
@@ -149,12 +150,79 @@ inline const char* nllbCodeForLang(const std::string& code) {
   return nullptr;
 }
 
+inline bool isAsianLang(const std::string& code) {
+  return code == "ja" || code == "ko" || code == "zh";
+}
+
+inline bool isEuroLang(const std::string& code) {
+  static const char* kLangs[] = {
+      "fr", "de", "es", "it", "pt", "nl", "pl", "cs", "sv", "da", "no", "nb", "fi",
+      "hu", "ro", "sk", "hr", "sl", "et", "lv", "lt", "tr", "ca", "gl", "eu"};
+  for (const char* c : kLangs) {
+    if (code == c) return true;
+  }
+  return false;
+}
+
 inline bool isTranslatableLang(const std::string& code) {
   return !code.empty() && code != "en" && code != "unknown" && nllbCodeForLang(code) != nullptr;
 }
 
 inline bool isLatinSourceMode(const std::string& mode) {
   return mode == "fr" || mode == "de" || mode == "es";
+}
+
+// Heuristic guard against translating DLL names, paths, identifiers, versions,
+// etc. that the language detector may otherwise guess as a foreign language.
+inline bool looksLikeTechnicalText(const std::string& text) {
+  if (text.empty()) return true;
+  int letters = 0, digits = 0, spaces = 0, dots = 0, underscores = 0, separators = 0;
+  int asciiLetters = 0, asciiUpper = 0;
+  size_t i = 0;
+  uint32_t cp = 0;
+  while (decodeUtf8(text, i, cp)) {
+    if (cp == ' ') {
+      ++spaces;
+    } else if (cp == '.') {
+      ++dots;
+    } else if (cp == '_') {
+      ++underscores;
+    } else if (cp == '\\' || cp == '/' || cp == ':' || cp == '|' || cp == '<' || cp == '>' || cp == '"' ||
+               cp == '*' || cp == '?') {
+      ++separators;
+    } else if (cp >= '0' && cp <= '9') {
+      ++digits;
+    } else if ((cp >= 'A' && cp <= 'Z') || (cp >= 'a' && cp <= 'z')) {
+      ++letters;
+      ++asciiLetters;
+      if (cp >= 'A' && cp <= 'Z') ++asciiUpper;
+    } else if (isLatin(cp) || isHan(cp) || isHangul(cp) || isKana(cp)) {
+      ++letters;
+    }
+  }
+  if (letters < 2) return true;
+  if (separators > 0) return true;
+  if (digits > letters) return true;
+  if (spaces == 0) {
+    // File name with an extension (e.g. msvcp140.dll, foo.json).
+    size_t dot = text.rfind('.');
+    if (dot != std::string::npos && dot > 0 && dot + 2 <= text.size() && text.size() - dot - 1 <= 5) {
+      bool extAlnum = true;
+      for (size_t k = dot + 1; k < text.size(); ++k) {
+        if (!((text[k] >= 'a' && text[k] <= 'z') || (text[k] >= 'A' && text[k] <= 'Z') ||
+              (text[k] >= '0' && text[k] <= '9'))) {
+          extAlnum = false;
+          break;
+        }
+      }
+      if (extAlnum) return true;
+    }
+    if (dots > 0) return true;  // versions / dotted identifiers
+    if (digits > 0 || underscores > 0) return true;  // identifiers, DLL names without extension
+    if (asciiLetters >= 5 && asciiUpper == asciiLetters) return true;  // ALLCAPS token
+    if (text.size() > 32) return true;  // long single token
+  }
+  return false;
 }
 
 inline bool hasVisibleText(const std::string& text) {
