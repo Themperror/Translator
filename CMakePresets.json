@@ -1,0 +1,32 @@
+{
+  "version": 6,
+  "configurePresets": [
+    {
+      "name": "windows",
+      "displayName": "Windows x64 (single build, CUDA support auto-detected at runtime)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build",
+      "cacheVariables": {
+        "TRANSLATOR_BUILD_APP": "ON",
+        "TRANSLATOR_ENABLE_CUDA": "ON",
+        "TRANSLATOR_BUNDLE_CUDA_DLLS": "ON"
+      }
+    },
+    {
+      "name": "windows-cpu",
+      "displayName": "Windows x64 (forced CPU-only build)",
+      "generator": "Visual Studio 17 2022",
+      "architecture": "x64",
+      "binaryDir": "${sourceDir}/build-cpu",
+      "cacheVariables": {
+        "TRANSLATOR_BUILD_APP": "ON",
+        "TRANSLATOR_ENABLE_CUDA": "OFF"
+      }
+    }
+  ],
+  "buildPresets": [
+    { "name": "windows-release", "configurePreset": "windows", "configuration": "Release" },
+    { "name": "windows-cpu-release", "configurePreset": "windows-cpu", "configuration": "Release" }
+  ]
+}

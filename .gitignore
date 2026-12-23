@@ -1,0 +1,7 @@
+build*/
+out/
+models/
+third_party/
+*.user
+.vs/
+logs/
